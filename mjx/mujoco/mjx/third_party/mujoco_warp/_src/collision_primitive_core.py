@@ -29,6 +29,11 @@ from mujoco.mjx.third_party.mujoco_warp._src.types import vec11
 
 wp.set_module_options({"enable_backward": False})
 
+# Plane-capsule: treat the capsule axis as parallel to the plane normal below this sin^2
+# (about 1e-6 rad). MuJoCo C uses MJ_MINVAL, but float32 rounding alone tilts aligned axes by a
+# few 1e-7 rad. Same value as mujoco 4.1.0's bundled MuJoCo Warp.
+_PLANE_PAREPS = 1e-12
+
 
 class vec8f(wp.types.vector(length=8, dtype=wp.float32)):
   pass
@@ -283,14 +288,17 @@ def plane_capsule(
   n = plane_normal
   axis = capsule_axis
 
-  # align contact frames with capsule axis
-  b, b_norm = normalize_with_norm(axis - n * wp.dot(n, axis))
-
-  if b_norm < 0.5:
-    if -0.5 < n[1] and n[1] < 0.5:
-      b = wp.vec3(0.0, 1.0, 0.0)
-    else:
-      b = wp.vec3(0.0, 0.0, 1.0)
+  # Contact tangent: the capsule axis projected onto the plane, as in MuJoCo C
+  # (backport of the plane-capsule part of mujoco 4.1.0's bundled MuJoCo Warp).
+  # A double cross product avoids float32 cancellation along n when the axis is
+  # nearly parallel to n.
+  b = wp.cross(n, wp.cross(axis, n))
+  if wp.dot(b, b) < _PLANE_PAREPS:
+    # Axis (nearly) parallel to the normal: project a fixed hint so the frame stays orthonormal.
+    b = wp.cross(n, wp.cross(wp.vec3(1.0, 0.0, 0.0), n))
+    if wp.dot(b, b) < _PLANE_PAREPS:
+      b = wp.cross(n, wp.cross(wp.vec3(0.0, 1.0, 0.0), n))
+  b = wp.normalize(b)
 
   c = wp.cross(n, b)
   frame = wp.mat33(n[0], n[1], n[2], b[0], b[1], b[2], c[0], c[1], c[2])

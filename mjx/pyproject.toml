@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name="mujoco-mjx"
-version = "3.17.0"
+version = "3.17.0+morl.1"
 authors = [
     {name = "Google DeepMind", email = "mujoco@deepmind.com"},
 ]
