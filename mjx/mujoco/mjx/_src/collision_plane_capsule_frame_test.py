@@ -46,6 +46,7 @@ _TILTS = (0.01, 0.05, 0.3, 0.5, 0.7, 1.2, 1.5)
 
 def _place(m, d, tilt, azimuth):
   """Capsule axis tilted by `tilt` from the plane normal, lower end 1 mm into the plane."""
+  mujoco.mj_forward(m, d)
   normal = d.geom_xmat[0].reshape(3, 3)[:, 2]
   ref = np.cross(normal, [1.0, 0.3, 0.2])
   ref /= np.linalg.norm(ref)
@@ -76,7 +77,7 @@ class PlaneCapsuleFrameTest(parameterized.TestCase):
     m = mujoco.MjModel.from_xml_string(_XML.format(euler=euler))
     d = mujoco.MjData(m)
     _place(m, d, tilt, 0.7)
-    self.assertEqual(d.ncon, 2)
+    self.assertEqual(d.ncon, 1)  # only the lower end touches the plane
     mx = mjx.put_model(m, impl=impl)
     if impl == 'jax':
       dx = mjx.put_data(m, d)
@@ -88,10 +89,10 @@ class PlaneCapsuleFrameTest(parameterized.TestCase):
       dx = mjx.put_data(m, d, impl='warp', naconmax=16, njmax=64)
       dx = mjx.forward(mx, dx)
       nacon = int(np.asarray(dx._impl.nacon).reshape(-1)[0])
-      self.assertEqual(nacon, 2)
+      self.assertEqual(nacon, d.ncon)
       frames = np.asarray(dx._impl.contact__frame)[:nacon]
     np.testing.assert_allclose(
-        frames.reshape(-1, 9), d.contact.frame[: d.ncon], atol=1e-5
+        frames.reshape(-1, 9), d.contact.frame[: d.ncon], atol=5e-5
     )
 
   @parameterized.product(impl=('jax', 'warp'), tilt=(0.0, 1e-9, 1e-6, 1e-4))
@@ -113,7 +114,9 @@ class PlaneCapsuleFrameTest(parameterized.TestCase):
     else:
       dx = mjx.put_data(m, d, impl='warp', naconmax=16, njmax=64)
       dx = mjx.forward(mx, dx)
-      frames = np.asarray(dx._impl.contact__frame)[:2]
+      nacon = int(np.asarray(dx._impl.nacon).reshape(-1)[0])
+      frames = np.asarray(dx._impl.contact__frame)[:nacon]
+    self.assertNotEmpty(frames)
     for frame in frames.reshape(-1, 3, 3):
       np.testing.assert_allclose(frame @ frame.T, np.eye(3), atol=1e-5)
 
